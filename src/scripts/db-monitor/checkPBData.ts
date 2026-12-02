@@ -35,9 +35,10 @@ export async function checkPBData(): Promise<void> {
             },
             status: true
         },
-        orderBy: {
-            workDate: 'desc'
-        }
+        orderBy: [
+            {workDate: 'desc'},
+            {id: 'desc'}
+        ]
     });
 
     const fileUrl = new URL("./cache.json", import.meta.url);
@@ -58,19 +59,37 @@ export async function checkPBData(): Promise<void> {
         }
         throw error;
     }
-    const cache: unknown = JSON.parse(content);
 
-    // 对比当前缓存和数据库查询结果
-    if (JSON.stringify(cache) !== JSON.stringify(workSchedules)) {
-        await fs.writeFile(
-            fileUrl,
-            JSON.stringify(workSchedules, null, 2),
-            "utf-8"
-        );
-        console.log("检测到数据变化, 缓存已更新");
+    const cache = JSON.parse(content) as ScheduleData;
+
+    // 获取当前查询的时间范围
+    const startTime = dayjs.utc(start_date).valueOf();
+    const endTime = dayjs.utc(end_date).valueOf();
+
+    // 过滤缓存，只保留当前查询范围内的数据
+    const filteredCache = cache.filter(item => {
+        const workTime = dayjs.utc(item.workDate).valueOf();
+
+        return workTime >= startTime && workTime <= endTime;
+    });
+
+    // 比较相同日期范围内的数据
+    const hasChanged =
+        JSON.stringify(filteredCache) !==
+        JSON.stringify(workSchedules);
+
+    // 无论是否触发通知，都同步最新的缓存
+    await fs.writeFile(
+        fileUrl,
+        JSON.stringify(workSchedules, null, 2),
+        "utf-8"
+    );
+
+    if (hasChanged) {
+        console.log("检测到排班数据变化，缓存已更新");
         await sendPush(jsonToHtml(workSchedules));
     } else {
-        console.log("数据未发生变化");
+        console.log("排班数据未发生变化");
     }
 }
 
